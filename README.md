@@ -15,7 +15,7 @@
 
 Reads, classifies, and summarizes incoming Gmail — then decides whether to auto-reply or route to a human via Telegram. Sensitive content (OTPs, bank alerts) is detected, masked, and never auto-replied. A real-time Streamlit dashboard tracks everything.
 
-[Quick Start](#-quick-start) · [Features](#-features) · [Architecture](#️-architecture) · [Screenshots](#-screenshots) · [Demo](#-demo)
+[Quick Start](#-quick-start) · [Features](#-features) · [Architecture](#️-architecture) · [Agensi & MCP](#-agensi-skill--privacy-gated-mcp-server) · [Screenshots](#-screenshots) · [Demo](#-demo)
 
 </div>
 
@@ -38,6 +38,8 @@ Reads, classifies, and summarizes incoming Gmail — then decides whether to aut
 ✅ Real-Time Streamlit Dashboard
 
 ✅ SQLite Persistence & Analytics
+
+✅ Agensi Marketplace Skill (`agensi-skill/`) & Local Privacy-Gated MCP Server (`agensi-mcp-server/`)
 
 ---
 
@@ -414,23 +416,45 @@ ai-email-assistant/
 
 ## Agensi Skill & Privacy-Gated MCP Server
 
-In addition to the standalone Telegram + Streamlit application above, this repository includes two companion components for AI-agent ecosystems (such as Antigravity and Agensi):
+In addition to the standalone Telegram + Streamlit application above, this repository includes two companion components for AI-agent ecosystems (such as **Antigravity** and **Agensi**):
 
-- **[`agensi-skill/`](agensi-skill/README.md)** — An Agensi marketplace skill package (`SKILL.md`, `scripts/privacy_screen.py`, and policy/compatibility references) that enforces metadata-first screening, 5-field conversational approval binding, duplicate-send checks, and fail-closed safety rules without requiring buyers to set up OpenRouter, Telegram, or the standalone app.
-- **[`agensi-mcp-server/`](agensi-mcp-server/README.md)** — An isolated local Python `stdio` MCP server (`MCPServer` / `mcp`) that enforces pre-model privacy at the protocol boundary:
-  - `list_screened_metadata` retrieves `format="metadata"` headers only (`From`, `Subject`, `Date`).
-  - `read_screened_body` checks metadata first (zero `format="full"` calls on `BLOCK`/`REVIEW`), decodes MIME locally, and screens body text deterministically (`body_screen.py`) before returning anything to the AI model.
-  - Thread-aware `create_draft`, 5-field approval binding (`prepare_reply_approval`, `edit_reply_approval`), `send_approved_reply`, and `verify_sent` (with automatic sending disabled by default).
+### 1. [`agensi-skill/`](agensi-skill/README.md) — Agensi Marketplace Skill Package
+A portable `SKILL.md` package with deterministic metadata screening and strict approval/sending guardrails. Buyers use their own AI agent's Gmail connector and model—no OpenRouter key, Telegram bot, or standalone app setup is required.
 
-### Agensi & MCP Test Coverage
+- **Metadata-First Privacy Gate (`scripts/privacy_screen.py`):** Screens `sender` and `subject` locally across 6 ordered categories (`authentication_code`, `security_alert`, `identity`, `password_account`, `financial`, `legal_or_confidential`) and fails closed (`REVIEW`) on missing or malformed metadata.
+- **Pre-Model Body Protection:** Never requests email bodies on `BLOCK`/`REVIEW`, and stays strictly **metadata-only** unless the connector provides a trusted private pre-screen before model context exposure.
+- **5-Field Conversational Approval Binding:** Binds approvals to `message_id`, `thread_id`, exact `recipient`, exact `reply_text`, and `approval_id`; editing a reply voids prior approval, ambiguous replies (`"looks good"`, `"okay"`) do not authorize sending, and duplicate/timeout checks fail closed.
 
-```bash
-# Agensi skill offline metadata-screening tests (178 passed)
-python -m pytest agensi-skill/tests -q
+### 2. [`agensi-mcp-server/`](agensi-mcp-server/README.md) — Companion Local `stdio` MCP Server
+An isolated local Python `stdio` MCP server (`MCPServer` / `mcp`) that enforces pre-model privacy **structurally at the MCP protocol boundary** (exposing zero unrestricted body-reading tools):
 
-# Companion MCP server tests (122 passed)
-agensi-mcp-server/.venv/Scripts/python.exe -m pytest agensi-mcp-server/tests -q
+| MCP Tool | Purpose |
+|---|---|
+| `server_health` | Reports server status, version, provider mode, and `auto_send_enabled: false`. |
+| `list_screened_metadata` | Fetches Gmail `format="metadata"` headers only (`From`, `Subject`, `Date`) and runs local screening (zero snippets, bodies, or attachments). |
+| `read_screened_body` | Checks `format="metadata"` first (zero `format="full"` calls on `BLOCK`/`REVIEW`); for `ALLOW_METADATA`, decodes MIME locally (`mime_utils.py`) and runs `body_screen.py` before returning `safe_body` (returns `null` on `BLOCK`/`REVIEW`). |
+| `create_draft` | Creates thread-bound drafts (`threadId`, `In-Reply-To`, `References`). |
+| `prepare_reply_approval` / `edit_reply_approval` | Creates 5-field SHA-256 bound approvals and invalidates prior approvals on edit. |
+| `send_approved_reply` / `verify_sent` | Requires `confirm=True`, checks Sent mail + local ledger for duplicates, refuses blind retries on timeout, and verifies delivery in Sent. |
+
+### Quick Setup (`agensi-mcp-server/`)
+
+```powershell
+cd agensi-mcp-server
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+copy .env.example .env
+# Optional for live Gmail API: place Desktop OAuth credentials.json and run:
+python auth_bootstrap.py
 ```
+
+### Verification & Test Coverage
+
+- **Offline automated tests (`300 passed`):**
+  - `python -m pytest agensi-skill/tests -q` → **178 passed**
+  - `agensi-mcp-server/.venv/Scripts/python.exe -m pytest agensi-mcp-server/tests -q` → **122 passed** (includes real `MCPServer` `stdio` client/server roundtrip)
+- **Live disposable-Gmail verification (via `agensi-mcp-server`):** Verified `format="metadata"` listing, zero `format="full"` calls on OTP/bank `BLOCK`, local body `ALLOW` on routine email, thread-bound draft creation, approval binding & edit invalidation, and one controlled synthetic self-send verified in Sent mail (`auto_send_enabled` remains `false`).
 
 ---
 

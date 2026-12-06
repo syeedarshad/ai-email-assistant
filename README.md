@@ -399,6 +399,8 @@ ai-email-assistant/
 │       ├── analytics.png
 │       └── telegram.jpeg
 │
+├── agensi-skill/                  # Agensi marketplace skill package (SKILL.md + metadata privacy screen)
+├── agensi-mcp-server/             # Companion local stdio MCP server with pre-model body screening
 ├── main.py                        # Main processing pipeline
 ├── monitor.py                     # Continuous email monitoring
 ├── setup_check.py                 # Environment verification
@@ -408,6 +410,28 @@ ai-email-assistant/
 ├── .env.example
 └── .gitignore
 ```
+---
+
+## Agensi Skill & Privacy-Gated MCP Server
+
+In addition to the standalone Telegram + Streamlit application above, this repository includes two companion components for AI-agent ecosystems (such as Antigravity and Agensi):
+
+- **[`agensi-skill/`](agensi-skill/README.md)** — An Agensi marketplace skill package (`SKILL.md`, `scripts/privacy_screen.py`, and policy/compatibility references) that enforces metadata-first screening, 5-field conversational approval binding, duplicate-send checks, and fail-closed safety rules without requiring buyers to set up OpenRouter, Telegram, or the standalone app.
+- **[`agensi-mcp-server/`](agensi-mcp-server/README.md)** — An isolated local Python `stdio` MCP server (`MCPServer` / `mcp`) that enforces pre-model privacy at the protocol boundary:
+  - `list_screened_metadata` retrieves `format="metadata"` headers only (`From`, `Subject`, `Date`).
+  - `read_screened_body` checks metadata first (zero `format="full"` calls on `BLOCK`/`REVIEW`), decodes MIME locally, and screens body text deterministically (`body_screen.py`) before returning anything to the AI model.
+  - Thread-aware `create_draft`, 5-field approval binding (`prepare_reply_approval`, `edit_reply_approval`), `send_approved_reply`, and `verify_sent` (with automatic sending disabled by default).
+
+### Agensi & MCP Test Coverage
+
+```bash
+# Agensi skill offline metadata-screening tests (178 passed)
+python -m pytest agensi-skill/tests -q
+
+# Companion MCP server tests (122 passed)
+agensi-mcp-server/.venv/Scripts/python.exe -m pytest agensi-mcp-server/tests -q
+```
+
 ---
 
 ## License
